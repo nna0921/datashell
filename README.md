@@ -64,7 +64,8 @@ How the shim loads the files of a package (the `$ref` files of modules under `<p
   3. every other package loads from `<page>/node_modules/<name>/`
 - pin github dependencies to a commit, without one they load from the repo's default branch
 - list every dependency in the root `package.json`. internal modules (`src/node_modules/`) have no dependencies of their own
-- a `package.json` that can't be loaded or parsed throws an error with its url
+- a repository without a `package.json` (404) counts as one with 0 dependencies
+- a `package.json` that can't be loaded for another reason or can't be parsed throws an error with its url
 - a missing file comes back as the 404 response, so STATE shows its own fetch error
 - known limitation: a package listed as a github dependency always loads from github, also when `<page>/node_modules/<name>/` holds something else with the same name. to revisit when we move off budo / browserify
 

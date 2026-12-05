@@ -588,6 +588,7 @@ async function renderer () {
       }
       async function find_repos (package_json, repos = {}) {
         const res = await fetch(package_json)
+        if (res.status === 404) return repos // no package.json counts as an empty one with 0 dependencies, see README.md#packages
         if (!res.ok) throw new Error(`Failed to load ${package_json} (${res.status})`)
         const { dependencies = {} } = await res.json().catch(error => { throw new Error(`Failed to parse ${package_json}: ${error.message}`) })
         await Promise.all(Object.entries(dependencies).map(([name, spec]) => {
