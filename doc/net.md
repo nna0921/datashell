@@ -58,7 +58,7 @@ After `invite` / `accept` completes, each registered channel gets a callable hel
 Example:
 
 ```js
-_.petname(type, data, refs)
+_.petname(type, refs, data)
 ```
 
 Each channel helper has this shape:
@@ -75,6 +75,8 @@ This call automatically creates:
 - `meta.time`
 - `meta.stack`
 
+and returns `head`.
+
 So you should not manually build:
 
 ```js
@@ -83,12 +85,12 @@ So you should not manually build:
 
 in net-based communication.
 
-## `_.petname(type, data, refs)`
+## `_.petname(type, refs, data)`
 
 Signature:
 
 ```js
-_.petname(type, data = [], refs = {})
+_.petname(type, refs = {}, data = null)
 ```
 
 Example response to an incoming message:
