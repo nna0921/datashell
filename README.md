@@ -27,6 +27,8 @@ To address this problem, DataShell aims to create a new open standard for user-o
 ds # prints help
 ```
 
+`ds` and `cli` are the same command. What each command does is in [doc/cli/README.md](doc/cli/README.md).
+
 ---
 
 ### config
