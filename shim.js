@@ -187,7 +187,8 @@ async function renderer () {
   // can only validate system cobfug uf u gave ststen versions and params?
 
   const kernel_url = new URL('./', config.shim.url).href
-  const system_url = new URL('bundle.js', config.page.url).href
+  // `arg.sys` in index.js sets the sys bundle, without it the page's own bundle.js is loaded
+  const system_url = new URL(config.shim.arg.sys || 'bundle.js', config.page.url).href
 
   const [code, drive_json] = await Promise.all([
     load_system(system_url),
@@ -213,6 +214,7 @@ async function renderer () {
 
   const old_conf = {
     pack,
+    base: new URL('./', system_url).href, // the folder of the bundle
     shim_env: config.shim.env,
     shim_arg: config.shim.arg,
     page_env: config.page.env,
@@ -467,7 +469,7 @@ async function renderer () {
       document.head.append(link)
       document.title = '⬢js'
       const {
-        pack,
+        pack, base,
         shim_env, shim_arg, page_env, page_arg, user_env, user_arg
       } = this
       console.log(`%c⬢js:v${user_arg.version}`, `color: #${color6}`, {
@@ -578,16 +580,21 @@ async function renderer () {
         return evaluate(opts)
       }
       async function package_fetch (input, options) {
+        // STATE asks for files by their path in the bundle's repository, next to the bundle
+        const href = base + to_path(input)
         // `/node_modules/<name>/<path>` is fetched from github if listed in package.json, otherwise from local node_modules
-        const root = new URL('./', location.href).href
-        const href = new URL(input, root).href.replace(/([^:]\/)\/+/g, '$1')
-        const modules = root + 'node_modules/'
-        if (!href.startsWith(modules)) return fetch(input, options)
-        if (is_local(location.hostname)) return fetch(href, options)
+        const modules = base + 'node_modules/'
+        if (!href.startsWith(modules)) return fetch(href, options)
+        if (is_local(new URL(base).hostname)) return fetch(href, options)
         const [name, ...path] = href.slice(modules.length).split('/')
-        const base = await (packages[name] || (packages[name] = find_package(root, name)))
-        const url = base + path.join('/')
-        return fetch(url, options)
+        const root = await (packages[name] || (packages[name] = find_package(base, name)))
+        return fetch(root + path.join('/'), options)
+      }
+      function to_path (input) {
+        // on github pages STATE puts the folder of the page in front
+        const folder = new URL('./', location.href).pathname
+        const path = new URL(input, location.origin).pathname.replace(/\/+/g, '/')
+        return path.slice(path.startsWith(folder) ? folder.length : 1)
       }
       function is_local (hostname) {
         return /(^|\.)localhost$/.test(hostname) || /^\d+\.\d+\.\d+\.\d+$/.test(hostname) || hostname.startsWith('[')
@@ -670,7 +677,10 @@ async function renderer () {
                 //   console.log('%cHELPER_MODULES', 'color: red;', name)
                 //   original_export = require.cache[identifier] || (require.cache[identifier] = original_require(name))
                 // }
-                const exports = (...args) => original_export(...args, modulepath, Object.keys(dependencies))
+                const boot = { env: shim_env }
+                const exports = (...args) => original_export(
+                  ...args, modulepath, Object.keys(dependencies), boot
+                )
                 return exports
               } else {
                 console.log('%cMODULES', 'color: green;', name)
