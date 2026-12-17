@@ -187,7 +187,8 @@ async function renderer () {
   // can only validate system cobfug uf u gave ststen versions and params?
 
   const kernel_url = new URL('./', config.shim.url).href
-  const system_url = new URL('bundle.js', config.page.url).href
+  // `arg.sys` in index.js sets the sys bundle, without it the page's own bundle.js is loaded
+  const system_url = new URL(config.shim.arg.sys || 'bundle.js', config.page.url).href
 
   const [code, drive_json] = await Promise.all([
     load_system(system_url),
@@ -213,6 +214,7 @@ async function renderer () {
 
   const old_conf = {
     pack,
+    base: new URL('./', system_url).href, // the folder of the bundle
     shim_env: config.shim.env,
     shim_arg: config.shim.arg,
     page_env: config.page.env,
@@ -224,6 +226,8 @@ async function renderer () {
   const script = document.createElement('script')
   // @TODO: maybe create blobURL instead!
   script.textContent = wrap(code, JSON.stringify(old_conf), drive_json)
+  const apps = new Map()
+  if (config.shim.arg.sys) script.open = open // only a sys bundle can open apps
   body.replaceChildren(script) //@TODO: removes iframe though...
   /***************************************************************************/
   return
@@ -266,6 +270,46 @@ async function renderer () {
     // @TODO handle etag as well
     // @TODO: handle fetch timeout and reject on 404
     return text
+  }
+  /****************************************************************************
+    OPEN_APP
+  ****************************************************************************/
+  function open ({ id, src, env = {} }) {
+    // everything an app saves has its id in front, `153` is the sys bundle
+    if (!id || id.includes('/') || id === '153') throw new Error(`invalid app id "${id}"`)
+    if (apps.has(id)) throw new Error(`app "${id}" is already open`)
+    const href = new URL(src, config.page.url).href
+    // `?app` because a page can't load its own url in an iframe
+    const page = new URL(`?app=${encodeURIComponent(id)}`, location.href).href
+    const el = Object.assign(document.createElement('iframe'), { src: page, onload })
+    apps.set(id, el)
+    return { id, el, close }
+    function close () {
+      if (apps.get(id) !== el) return
+      apps.delete(id)
+      el.remove()
+    }
+    // the iframe has loaded the shim, which waits for code, see `iframe ()`
+    async function onload () {
+      const code = await load_app().catch(show_error)
+      el.contentWindow?.postMessage(`{
+        onmessage = void 0
+        const { body } = document
+        body.style = ${JSON.stringify(style)}
+        ${code}
+      }`, location.origin)
+    }
+    async function load_app () {
+      const res = await fetch(href, { cache: 'no-store' })
+      if (!res.ok) throw new Error(`${res.status} (${res.statusText})`)
+      const conf = { ...old_conf, base: new URL('./', href).href, app_id: id, shim_env: env }
+      const textContent = wrap(await res.text(), JSON.stringify(conf), drive_json)
+      const script = JSON.stringify({ textContent })
+      return `body.append(Object.assign(document.createElement('script'), ${script}))`
+    }
+    function show_error (error) {
+      return `body.textContent = ${JSON.stringify(`GET ${href} ${error.message}`)}`
+    }
   }
   /****************************************************************************
     PROMPT_UI
@@ -461,13 +505,14 @@ async function renderer () {
       // const color4 = '2b9d48'
       // const color5 = '2ca449'
       const color6 = '53bc67'
+      const { open } = document.currentScript
       const link = document.createElement('link')
       link.setAttribute('rel', 'icon')
       link.setAttribute('href', `data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90" fill="%23${color6}">⬢</text></svg>`)
       document.head.append(link)
       document.title = '⬢js'
       const {
-        pack,
+        pack, base, app_id,
         shim_env, shim_arg, page_env, page_arg, user_env, user_arg
       } = this
       console.log(`%c⬢js:v${user_arg.version}`, `color: #${color6}`, {
@@ -578,16 +623,21 @@ async function renderer () {
         return evaluate(opts)
       }
       async function package_fetch (input, options) {
+        // STATE asks for files by their path in the bundle's repository, next to the bundle
+        const href = base + to_path(input)
         // `/node_modules/<name>/<path>` is fetched from github if listed in package.json, otherwise from local node_modules
-        const root = new URL('./', location.href).href
-        const href = new URL(input, root).href.replace(/([^:]\/)\/+/g, '$1')
-        const modules = root + 'node_modules/'
-        if (!href.startsWith(modules)) return fetch(input, options)
-        if (is_local(location.hostname)) return fetch(href, options)
+        const modules = base + 'node_modules/'
+        if (!href.startsWith(modules)) return fetch(href, options)
+        if (is_local(new URL(base).hostname)) return fetch(href, options)
         const [name, ...path] = href.slice(modules.length).split('/')
-        const base = await (packages[name] || (packages[name] = find_package(root, name)))
-        const url = base + path.join('/')
-        return fetch(url, options)
+        const root = await (packages[name] || (packages[name] = find_package(base, name)))
+        return fetch(root + path.join('/'), options)
+      }
+      function to_path (input) {
+        // on github pages STATE puts the folder of the page in front
+        const folder = new URL('./', location.href).pathname
+        const path = new URL(input, location.origin).pathname.replace(/\/+/g, '/')
+        return path.slice(path.startsWith(folder) ? folder.length : 1)
       }
       function is_local (hostname) {
         return /(^|\.)localhost$/.test(hostname) || /^\d+\.\d+\.\d+\.\d+$/.test(hostname) || hostname.startsWith('[')
@@ -614,8 +664,14 @@ async function renderer () {
         const last_item = sessionStorage.getItem('last_item')
         const now = Date.now()
         const is_reload = performance.getEntriesByType("navigation")[0]?.type === "reload"
-        if (is_reload && !(last_item && (now - last_item) < 200)) localStorage.clear()
+        if (is_reload && !(last_item && (now - last_item) < 200)) clear()
         sessionStorage.removeItem('last_item')
+      }
+      function clear () {
+        if (!app_id) return localStorage.clear()
+        // an app shares localStorage with the page that opened it, so it only clears its own data
+        const own_keys = Object.keys(localStorage).filter(key => key.startsWith(`${app_id}/`))
+        own_keys.forEach(key => localStorage.removeItem(key))
       }
       async function patch_cache_in_browser (source_cache, module_cache) {
         const prefix = 'https://raw.githubusercontent.com/playproject-io/datashell/'
@@ -636,7 +692,7 @@ async function renderer () {
           fetch(io_url, { cache: 'no-store' }).then(res => res.text())
         ]).then(([state_source, localdb_source, io_source]) => {
           const dependencies = {
-            localdb: load_cjs('STATE/localdb', localdb_source),
+            localdb: load_cjs('STATE/localdb', localdb_source).bind(null, app_id),
             io: load_cjs('STATE/io', io_source)
           }
           const STATE_JS = load_cjs('STATE', state_source, (dependency) => dependencies[dependency])
@@ -670,7 +726,10 @@ async function renderer () {
                 //   console.log('%cHELPER_MODULES', 'color: red;', name)
                 //   original_export = require.cache[identifier] || (require.cache[identifier] = original_require(name))
                 // }
-                const exports = (...args) => original_export(...args, modulepath, Object.keys(dependencies))
+                const boot = { env: shim_env, open }
+                const exports = (...args) => original_export(
+                  ...args, modulepath, Object.keys(dependencies), boot
+                )
                 return exports
               } else {
                 console.log('%cMODULES', 'color: green;', name)
