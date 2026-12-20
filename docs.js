@@ -81,7 +81,7 @@ async function until (check) {
 }
 
 function drive_of (result) {
-  return result.out.match(/^Drive: (\S+)$/m)[1]
+  return result.out.match(/^(?:Disk|Bot pack): (\S+)$/m)[1]
 }
 
 // The Revision line of the same output: the datlink of the drive as it is now.
@@ -130,12 +130,12 @@ test('pkg +<name> <folder> imports a folder as a named drive', async t => {
   code_link = revision_of(created)
   t.is(drive_of(created), `dat://${decode(code_link).id}`, 'the name points at the drive, dat://<id>')
   t.is(revision_of(await cli('pkg')), code_link, 'listed')
-  t.is(revision_of(await cli('pkg', 'sample', '--see')), code_link, 'inspected')
+  t.is(revision_of(await cli('pkg', 'sample')), code_link, 'inspected')
 })
 
 // Names are how everything else refers to a drive, so they must be unique and simple.
 test('package names are unique and validated', async t => {
-  t.is((await cli('pkg', '+sample', sample)).err, 'Package already exists: sample')
+  t.is((await cli('pkg', '+sample', sample)).err, 'Pack already exists: sample')
   t.is((await cli('pkg', '+bad/name', sample)).err, 'Invalid name: use letters, numbers, underscores and hyphens')
 })
 
@@ -147,23 +147,23 @@ test('pkg <name> <folder> exports the files', async t => {
   t.is((await cli('pkg', 'sample', folder)).code, 1, 'existing folder refused')
 })
 
-// The same drive can be named many ways: package name, a datlink in any of its forms, a
-// name in the place of the id, or the drive id. Copying through any of them gives a new
-// drive with the same files.
-test('copy specifiers: package name, datlink, drive id', async t => {
+// The same drive can be named many ways: package name, a datlink in any of its forms, or a
+// name in the place of the id. Copying through any of them gives a new drive with the same
+// files. A drive id alone is not a name, so it is written as a datlink, dat://<id>.
+test('copy specifiers: package name, datlink', async t => {
   const { length, fork, id } = decode(code_link)
   const specs = {
     'by-name': 'sample',
     'by-link': code_link,
     'by-short-link': `dat://${id}`,
-    'by-pinned-name': `${length}.${fork}.sample`,
-    'by-id': id
+    'by-pinned-name': `${length}.${fork}.sample`
   }
   for (const [name, spec] of Object.entries(specs)) {
     const result = await cli('pkg', '+' + name, spec)
     t.is(result.code, 0, result.err)
     t.alike(files_of(await export_pkg(name)), files_of(sample), name)
   }
+  t.is((await cli('pkg', '+by-id', id)).err, `Unknown pack or source: ${id}`, 'a drive id alone is not a name')
 })
 
 // A datlink with a hash is a promise about content. If the hash or length doesn't match
@@ -172,19 +172,19 @@ test('a datlink must match exactly', async t => {
   const { length, fork, id, hash } = decode(code_link)
   const wrong_hash = `dat://${length}.${fork}.${id}.${'0'.repeat(64)}`
   const wrong_length = `dat://${length + 5}.${fork}.${id}.${hash}`
-  t.is((await cli('pkg', '+x', wrong_hash)).err, 'Drive hash mismatch')
-  t.is((await cli('pkg', '+x', wrong_length)).err, 'Drive revision is unavailable')
-  t.is((await cli('pkg', '+x', 'dat://not-a-datlink')).err, 'Invalid datlink: dat://not-a-datlink', 'malformed datlink refused')
+  t.is((await cli('pkg', '+x', wrong_hash)).err, 'Disk hash mismatch')
+  t.is((await cli('pkg', '+x', wrong_length)).err, 'Disk revision is unavailable')
+  t.is((await cli('pkg', '+x', 'dat://not-a-datlink')).err, 'Invalid dat uri: dat://not-a-datlink', 'malformed datlink refused')
   t.is((await cli('pkg', '+x', './no-such-folder')).err, `No such file or folder: ${path.join(repo, 'no-such-folder')}`)
 })
 
-// A path says so: it starts with ./, ../ or /. A bare name is a package or a drive id,
-// never a folder, so the forms can't overlap. `plain` here is a folder, not a package.
+// A path says so: it starts with ./, ../ or /. A bare name is a package, never a folder,
+// so the forms can't overlap. `plain` here is a folder, not a package.
 test('a local path must start with ./, ../ or /', async t => {
   fs.mkdirSync(path.join(home, 'plain'))
   fs.writeFileSync(path.join(home, 'plain', 'file.txt'), 'in a folder\n')
   t.is((await cli_in(home, 'pkg', '+from-path', './plain')).code, 0, 'a path is a path')
-  t.is((await cli_in(home, 'pkg', '+from-name', 'plain')).err, 'Unknown package or source: plain', 'a name is never a folder')
+  t.is((await cli_in(home, 'pkg', '+from-name', 'plain')).err, 'Unknown pack or source: plain', 'a name is never a folder')
 })
 
 // Adding /<file> to a specifier runs that file as a generator instead of copying.
@@ -193,7 +193,7 @@ test('generator specifiers run a file from a drive', async t => {
   const specs = {
     'gen-name': 'sample/generate?ask=no',
     'gen-link': code_link + '/generate?ask=no',
-    'gen-id': decode(code_link).id + '/generate?ask=no'
+    'gen-id': `dat://${decode(code_link).id}/generate?ask=no`
   }
   for (const [name, spec] of Object.entries(specs)) {
     const result = await cli('pkg', '+' + name, spec)
@@ -224,7 +224,7 @@ test('bot +<name> <generator> creates a stopped bot', async t => {
   t.is(created.code, 0, created.err)
   t.ok(created.out.includes('Status: stopped'), 'starts stopped')
   t.ok((await cli('bot')).out.includes('Name: alice'), 'listed')
-  t.is((await cli('pkg', 'alice')).err, 'Unknown package: alice', 'not a package')
+  t.is((await cli('pkg', 'alice')).err, 'Unknown pack: alice', 'not a package')
   t.absent((await cli('pkg')).out.includes('Name: alice'), 'not listed as one')
 })
 
@@ -300,7 +300,7 @@ test('bot <name> --log is what the bot logged, run after run', async t => {
 // `cli bot <name>` says how many lines the log holds, and --log=<count> prints only the
 // newest ones, so a long log can be read from its end.
 test('bot <name> shows the log length; --log=<count> prints the newest lines', async t => {
-  const length = Number((await cli('bot', 'alice')).out.match(/^Log: (\d+) lines$/m)[1])
+  const length = Number((await cli('bot', 'alice')).out.match(/^Botlog: (\d+) lines$/m)[1])
   t.is(length, 4, 'two runs of the sample, two lines each')
   t.absent((await cli('bot', 'alice', '--log')).out.includes('Status:'), 'the status block is printed, not logged')
   t.is((await cli('bot', 'alice', '--log=1')).out, 'sample stopping', 'only the newest line')
@@ -356,17 +356,53 @@ test('what a bot saves while running is kept', async t => {
 // drive of one bot at most, and it must contain bot.json. A local folder or local
 // generator without a bot.json is refused, and leaves nothing behind.
 test('bot registration is refused when it would clash', async t => {
-  const missing = "A bot's drive must contain bot.json, which says what to run"
-  const taken = 'That drive is already the drive of bot: alice'
+  const missing = 'A bot pack must contain bot.json, which says what to run'
+  const taken = 'That pack is already the bot pack of bot: alice'
   const alice = drive_of(await cli('bot', 'alice'))
   t.is((await cli('bot', '+alice', 'sample/generate?ask=no')).err, 'Bot already exists: alice')
-  t.is((await cli('bot', '+dave', 'carol-config')).err, 'That drive is already the drive of bot: carol', 'by package name')
+  t.is((await cli('bot', '+dave', 'carol-config')).err, 'That pack is already the bot pack of bot: carol', 'by package name')
   t.is((await cli('bot', '+dave', alice)).err, taken, 'by datlink')
-  t.is((await cli('bot', '+dave', decode(alice).id)).err, taken, 'by drive id')
+  t.is((await cli('bot', '+dave', `dat://${decode(alice).id}`)).err, taken, 'by drive id')
   t.is((await cli('bot', '+dave', 'by-link')).err, missing)
   t.is((await cli('bot', '+dave', sample)).err, missing, 'a local folder without bot.json')
   t.is((await cli('bot', '+dave', path.join(sample, 'generate.js'))).err, missing, 'a local generator that writes none')
   t.is((await cli('pkg', 'dave')).code, 1, 'and nothing was kept')
+})
+
+// A bot's code drive asks in its package.json for what its sandbox may do
+// (sandbox/cap.md). Only those caps can be granted, each grant belongs to that bot, and a
+// bot that asks for a cap it was not granted does not start.
+test('bot <name> --cap grants what the code drive asks for', async t => {
+  const folder = path.join(home, 'net-code')
+  fs.mkdirSync(folder)
+  for (const file of ['generate.js', 'index.js']) fs.copyFileSync(path.join(sample, file), path.join(folder, file))
+  fs.writeFileSync(path.join(folder, 'package.json'), JSON.stringify({ caps: { net: ['allow@104.20.23.154:tcp:443'], ports: ['8080:8080'] } }))
+  t.is((await cli('pkg', '+net-code', folder)).code, 0)
+  t.is((await cli('bot', '+gus', 'net-code/generate')).code, 0)
+  const net = 'net:allow@104.20.23.154:tcp:443'
+  const port = 'ports:8080:8080'
+
+  t.is((await cli('bot', 'gus', '--cap')).out, `not granted ${net}\nnot granted ${port}`, 'what it asks for')
+  t.is((await cli('bot', 'gus', '--run')).err, `This bot asks for caps that are not granted: ${net}, ${port}`, 'does not start')
+  t.is((await cli('bot', 'gus', '--cap', '+' + net)).out, `granted     ${net}`, 'one cap')
+  t.is((await cli('bot', 'gus', '--cap', port)).out, `not granted ${port}`, 'the other is still not')
+  t.is((await cli('bot', 'gus', '--cap', '+')).out, `granted     ${net}\ngranted     ${port}`, 'all of them')
+  t.is((await cli('bot', 'gus', '--run')).code, 0, 'so it starts')
+  await cli('bot', 'gus', '--end')
+  t.is((await cli('bot', 'gus', '--cap', '-' + port)).out, `not granted ${port}`, 'taken back')
+  t.is((await cli('bot', 'gus', '--cap', '+ports:9090:9090')).err, 'This bot does not ask for ports:9090:9090', 'only what it asks for')
+  t.is((await cli('bot', 'gus', '--cap', '+nothing')).err, 'Invalid cap: write it as <kind>:<value>, like net:allow@104.20.23.154:tcp:443')
+  t.is((await cli('bot', 'gus', '--cap', '-')).out, `not granted ${net}\nnot granted ${port}`, 'all taken back')
+  t.is((await cli('bot', 'alice', '--cap')).out, 'This bot asks for no caps.', 'a code drive without caps')
+  t.is((await cli('bot', 'gus', '--cap', '+')).code, 0)
+  t.is((await cli('bot', '-gus')).code, 0)
+  t.absent(read_json(path.join(home, storage, 'caps.json')).gus, 'deleting the bot deletes its grants')
+
+  fs.writeFileSync(path.join(folder, 'package.json'), JSON.stringify({ caps: { folders: ['/:/host'] } }))
+  t.is((await cli('pkg', '+folder-code', folder)).code, 0)
+  t.is((await cli('bot', '+fay', 'folder-code/generate')).code, 0)
+  t.is((await cli('bot', 'fay', '--cap')).err, 'Unknown cap: folders. A code pack can ask for net and ports', 'a cap datashell does not pass')
+  t.is((await cli('bot', '-fay')).code, 0)
 })
 
 // Deleting a bot removes its own drive, but never the code it was made from.
@@ -374,7 +410,7 @@ test('bot -<name> deletes the bot and its drive, keeping the code', async t => {
   const { id } = decode(drive_of(await cli('bot', 'alice')))
   t.is((await cli('bot', '-alice')).out, 'Deleted: alice')
   t.is((await cli('bot', 'alice')).err, 'Unknown bot: alice')
-  t.is((await cli('pkg', '+gone', id)).err, `Unknown package or source: ${id}`, 'its drive is gone too')
+  t.is((await cli('pkg', '+gone', id)).err, `Unknown pack or source: ${id}`, 'its drive is gone too')
   t.is(revision_of(await cli('pkg', 'sample')), code_link, 'code package kept')
 })
 
@@ -384,7 +420,7 @@ test('pkg -<name> deletes a package', async t => {
   const id = decode(drive_of(await cli('pkg', 'by-name'))).id
   t.is((await cli('pkg', '-by-name')).out, 'Deleted: by-name')
   t.is((await cli('pkg', 'by-name')).code, 1)
-  t.is((await cli('pkg', '+gone', id)).err, `Unknown package or source: ${id}`, 'its data is gone too')
+  t.is((await cli('pkg', '+gone', id)).err, `Unknown pack or source: ${id}`, 'its data is gone too')
   t.is((await cli('pkg', '+by-name', 'sample')).code, 0, 'name is free again')
 })
 
@@ -395,14 +431,14 @@ test('pkg -<name> leaves the bot that uses its drive', async t => {
   t.is((await cli('pkg', '-carol-config')).out, 'Deleted: carol-config')
   t.is((await cli('pkg', 'carol-config')).code, 1, 'the name is gone')
   t.is(decode(drive_of(await cli('bot', 'carol'))).id, id, 'the bot is still there, with its drive')
-  t.is((await cli('pkg', '+carol-copy', id)).code, 0, 'and the drive still has its data')
+  t.is((await cli('pkg', '+carol-copy', `dat://${id}`)).code, 0, 'and the drive still has its data')
 })
 
 // The pkg commands are a thin layer over the pkg module (lib/node_modules/pkg/README.md), which
 // works on its own. Here is the same import, export and delete, called as functions.
 test('pkg module: package operations as plain functions', async t => {
   const pkgs = await pkg(path.join(home, 'pkg-api'))
-  const link = await pkgs.add('code', sample)
+  const { drive: link } = await pkgs.add('code', sample)
   t.alike(pkgs.all(), ['code'], 'registered')
   const { revision } = await pkgs.see('code')
   t.alike(await pkgs.see(link), { name: 'code', drive: link, revision }, 'see takes the name or the datlink')
@@ -430,7 +466,7 @@ test('ref module: a datlink in every form, as a string and as bytes', async t =>
   const ref = decode(code_link + '/generate.js?ask=no#first')
   t.alike(ref, { length: Number(length), fork: Number(fork), id, hash, path: '/generate.js', env: { ask: 'no' }, arg: 'first' }, 'its parts')
   t.alike(decode(encode(ref, 'binary')), ref, 'as bytes, the same parts')
-  t.exception(() => encode(decode('my-app'), 'binary'), /Only a drive id has a binary datlink/, 'a name has no bytes')
+  t.exception(() => encode(decode('my-app'), 'binary'), /Only a disk id has a binary dat uri/, 'a name has no bytes')
 })
 
 // A drive may require the runtime (bare-fs, bare-path, bare-subprocess, ...) and whatever
@@ -447,7 +483,7 @@ test('a drive declares what it needs, and a grant lets it have it', async t => {
     return folder
   }
   t.is((await cli('pkg', '+listed', fixture('listed-code', { 'bare-ws': '3.1.0' }))).code, 0)
-  t.is((await cli('pkg', '+from-listed', 'listed/generate')).err, 'This drive requires bare-ws, which it was not granted', 'declaring is not granting')
+  t.is((await cli('pkg', '+from-listed', 'listed/generate')).err, 'This pack requires bare-ws, which it was not granted', 'declaring is not granting')
 
   t.is((await cli('cap', '+bare-ws')).code, 0)
   t.is((await cli('pkg', '+from-granted', 'listed/generate')).code, 0, 'declared and granted, so it is there')
@@ -457,7 +493,7 @@ test('a drive declares what it needs, and a grant lets it have it', async t => {
 
   t.is((await cli('pkg', '+absent', fixture('absent-code', { 'no-such-module': '1.0.0' }))).code, 0)
   t.is((await cli('cap', '+no-such-module')).code, 0)
-  t.is((await cli('pkg', '+from-absent', 'absent/generate')).err, 'This drive needs no-such-module, which is not installed here')
+  t.is((await cli('pkg', '+from-absent', 'absent/generate')).err, 'This pack needs no-such-module, which is not installed here')
 })
 
 // What a drive may require is a capability, and capabilities are granted by name
@@ -482,7 +518,7 @@ test('job module: start a bot, let it save, stop it', async t => {
   const pkgs = await pkg(path.join(home, 'job-api'))
   const bots = await job(pkgs)
   await pkgs.add('code', sample)
-  const created = await bots.add('hello', 'code/generate')
+  const { drive: created } = await bots.add('hello', 'code/generate')
 
   const printed = []
   let stopped = null
