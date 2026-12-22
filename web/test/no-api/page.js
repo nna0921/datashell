@@ -27,7 +27,7 @@ function fallback_module () {
   }
 }
 
-// results go onto the page: the shim turns off console.log for page code (shim.js, glob.console)
+// results go onto the page, so you can see them without opening the console
 function check (name, ok, note = '') {
   log(`${ok ? 'ok' : 'not ok'} ${name}${note ? `  (${note})` : ''}`, ok)
   if (!ok) failed++
