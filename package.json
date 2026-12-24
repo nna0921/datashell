@@ -13,11 +13,11 @@
     "budo:1": "budo web/example1/page.js:bundle.js --live -- -i STATE -i localdb --full-paths",
     "budo:2": "budo web/example2/page.js:bundle.js --live -- -i STATE --full-paths",
     "budo:3": "budo web/example3/page.js:bundle.js --live -- -i STATE --full-paths",
-    "docs": "bare docs.js"
+    "docs": "bare bin/docs.js"
   },
   "bin": {
-    "ds": "bin/cli.js",
-    "cli": "bin/cli.js"
+    "ds": "bin/bin.js",
+    "cli": "bin/bin.js"
   },
   "repository": {
     "type": "git",
