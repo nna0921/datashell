@@ -51,6 +51,24 @@ Flow:
 - `net` wires both directions and creates `_` channel helpers automatically
 - Components send by channel name, not by constructing `message.head` manually
 
+## Messages Sent Before `accept`
+
+A parent can use `_.petname` right after `io.invite('petname', ids)`. What it sends before the child accepts is held, and delivered in order inside the child's `io.accept(invite)`. So the child's handlers can already run before `accept` returns.
+
+If such a handler sends on to another component, that component has to be invited already. So before calling `io.accept(invite)`:
+
+- set `io.on` and everything the handlers use
+- create the invites of all components the handlers send to
+
+```js
+io.on = { up: io_up(), child: io_child() }
+const child_invite = io.invite('child', { up: id })
+if (invite) io.accept(invite) // held messages arrive here, `_.child` already works
+const el = await child(subs[0], child_invite)
+```
+
+Inviting more components after `accept` still works, for the messages that arrive after that.
+
 ## Sending Messages
 
 After `invite` / `accept` completes, each registered channel gets a callable helper on `_`.
@@ -58,7 +76,7 @@ After `invite` / `accept` completes, each registered channel gets a callable hel
 Example:
 
 ```js
-_.petname(type, data, refs)
+_.petname(type, refs, data)
 ```
 
 Each channel helper has this shape:
@@ -75,6 +93,8 @@ This call automatically creates:
 - `meta.time`
 - `meta.stack`
 
+and returns `head`.
+
 So you should not manually build:
 
 ```js
@@ -83,12 +103,12 @@ So you should not manually build:
 
 in net-based communication.
 
-## `_.petname(type, data, refs)`
+## `_.petname(type, refs, data)`
 
 Signature:
 
 ```js
-_.petname(type, data = [], refs = {})
+_.petname(type, refs = {}, data = null)
 ```
 
 Example response to an incoming message:

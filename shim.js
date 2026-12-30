@@ -34,6 +34,9 @@ ${delimiter}
   const user_url = url(user_href)
   const user_env = parse(user_url.search)
   const user_arg = parse(user_url.hash.slice(1))
+  // dev mode: remember `#dev=…` for this tab, so a reload keeps loading local files
+  if ('dev' in user_arg) sessionStorage.setItem('dev', user_arg.dev)
+  else if (sessionStorage.getItem('dev')) user_arg.dev = sessionStorage.getItem('dev')
   const page_url = url(page_href)
   const page_env = parse(page_url.search)
   const page_arg = parse(page_url.hash.slice(1))
@@ -474,6 +477,7 @@ async function renderer () {
       })
 
       const bindmap = new Map()
+      const packages = {}
 
       const USE_LOCAL = 'dev' in user_arg
       const HELPER_MODULES = ['io', 'localdb', 'STATE'] // @TODO: localdb/io for userland too?
@@ -497,7 +501,7 @@ async function renderer () {
         }
         return F
       }
-      function sandbox (name, module) {
+      function sandbox (name, module, idpath) {
         const module_source = `return ${module}`
 
         const G = globalThis
@@ -507,10 +511,21 @@ async function renderer () {
           glob[key] = typeof G[key] === 'function' ? bind(G, key) : G[key]
         }
 
-        glob.console = { // @TODO: should be removed to enable logging in userland
-          log: (...args) => {},
-          warn: (...args) => {},
-          error: console.error.bind(console),
+        glob.console = {}
+        Object.entries(console).map(wrap_console)
+        function wrap_console ([key, val]) {
+          if (typeof val !== 'function') return (glob.console[key] = val)
+          glob.console[key] = (...args) => {
+            // TODO: also somehow forward this to the devkits action web terminal too
+            if (['log', 'error', 'info', 'debug', 'warn'].includes(key)) {
+              // a string first argument can be a format string (%c, %s, ...), so the idpath goes inside it
+              if (typeof args[0] === 'string') return val.call(console, `[${idpath}] ${args[0]}`, ...args.slice(1))
+              return val.call(console, `[${idpath}]`, ...args)
+            }
+            // assert, table, count, ... keep their own arguments, so the idpath is logged right before them
+            if (!['group', 'groupEnd', 'time'].includes(key)) console.log(`[${idpath}]`)
+            return val.call(console, ...args)
+          }
         }
 
         const boxed_module = load(name, module_source, glob)
@@ -548,7 +563,7 @@ async function renderer () {
           sdk.Number = Number
           sdk.Symbol = Symbol
           sdk.Promise = Promise
-          sdk.fetch = fetch.bind(window)
+          sdk.fetch = package_fetch
           // ------------------------------
           sdk.AsyncFunction = `${(async () => {}).constructor}`
           // ------------------------------
@@ -562,6 +577,39 @@ async function renderer () {
         const opts = { label, source, sdk }
         return evaluate(opts)
       }
+      async function package_fetch (input, options) {
+        // `/node_modules/<name>/<path>` is fetched from github if listed in package.json, otherwise from local node_modules
+        const root = new URL('./', location.href).href
+        const href = new URL(input, root).href.replace(/([^:]\/)\/+/g, '$1')
+        const modules = root + 'node_modules/'
+        if (!href.startsWith(modules)) return fetch(input, options)
+        if (is_local(location.hostname)) return fetch(href, options)
+        const [name, ...path] = href.slice(modules.length).split('/')
+        const base = await (packages[name] || (packages[name] = find_package(root, name)))
+        const url = base + path.join('/')
+        return fetch(url, options)
+      }
+      function is_local (hostname) {
+        return /(^|\.)localhost$/.test(hostname) || /^\d+\.\d+\.\d+\.\d+$/.test(hostname) || hostname.startsWith('[')
+      }
+      async function find_package (root, name) {
+        const local = `${root}node_modules/${name}/`
+        const repos = await (packages[''] || (packages[''] = find_repos(root + 'package.json')))
+        return repos[name] || local // a listed github dependency wins over node_modules/<name>, see README.md#packages
+      }
+      async function find_repos (package_json, repos = {}) {
+        const res = await fetch(package_json)
+        if (res.status === 404) return repos // no package.json counts as an empty one with 0 dependencies, see README.md#packages
+        if (!res.ok) throw new Error(`Failed to load ${package_json} (${res.status})`)
+        const { dependencies = {} } = await res.json().catch(error => { throw new Error(`Failed to parse ${package_json}: ${error.message}`) })
+        await Promise.all(Object.entries(dependencies).map(([name, spec]) => {
+          const [, repo, ref = 'HEAD'] = spec.match(/^(?:github:|git\+https:\/\/github\.com\/)?([\w.-]+\/[\w.-]+?)(?:\.git)?(?:#(.+))?$/) || []
+          if (!repo || repos[name]) return
+          repos[name] = `https://raw.githubusercontent.com/${repo}/${ref}/`
+          return find_repos(repos[name] + 'package.json', repos)
+        }))
+        return repos
+      }
       function clear_db_on_file_change () {
         const last_item = sessionStorage.getItem('last_item')
         const now = Date.now()
@@ -572,7 +620,7 @@ async function renderer () {
       async function patch_cache_in_browser (source_cache, module_cache) {
         const prefix = 'https://raw.githubusercontent.com/playproject-io/datashell/'
 ///////////////////////////////////////////////////////////////////////////////
-//        const dev = user_arg.dev
+       const dev = user_arg.dev
 //        const USE_LOCAL = true
 //        const dev = 'http://localhost:9999/lib/node_modules/'
 
@@ -596,13 +644,11 @@ async function renderer () {
         })
         const meta = { modulepath: ['page'], paths: {} }
         for (const key of Object.keys(source_cache)) {
-          const source = source_cache[key]
-          source[0] = sandbox(key, source[0])
-          const [module, names] = source
+          const [module, names] = source_cache[key]
           const dependencies = names || {}
-          source_cache[key][0] = patch(module, dependencies, meta)
+          source_cache[key][0] = patch(key, module, dependencies, meta)
         }
-        function patch (module, dependencies, meta) {
+        function patch (key, module, dependencies, meta) {
           const MAP = {}
           for (const [name, number] of Object.entries(dependencies)) MAP[name] = number
           return (...args) => {
@@ -610,7 +656,8 @@ async function renderer () {
             require.cache = module_cache
             require.resolve = resolve
             args[0] = require
-            return module(...args)
+            const idpath = meta.modulepath.join('>')
+            return sandbox(key, module, idpath)(...args)
             function require (name) {
               const identifier = resolve(name)
               if (HELPER_MODULES.some(suffix => name.endsWith(suffix))) {

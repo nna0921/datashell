@@ -27,6 +27,8 @@ To address this problem, DataShell aims to create a new open standard for user-o
 ds # prints help
 ```
 
+`ds` and `cli` are the same command. What each command does is in [bin/README.md](bin/README.md).
+
 ---
 
 ### config
@@ -50,6 +52,24 @@ this.open ? document.body.append(Object.assign(document.createElement('script'),
 3. add a `./bundle.js` file using [browserify](https://www.npmjs.com/package/browserify) in the same folder as `boot.js`
    * e.g. run `npx browserify -i STATE your-app.js -o bundle.js`
 4. open `index.html` in your browser
+
+---
+
+### packages
+How the shim loads the files of a package (the `$ref` files of modules under `<page>/node_modules/<name>/`, e.g. css and json):
+
+- every url outside `<page>/node_modules/` is fetched as it is
+- on `localhost`, `*.localhost` or an IP address: always from the page's own `node_modules/`, so local edits show up
+- everywhere else (e.g. GitHub Pages, which doesn't serve `node_modules/`):
+  1. the shim reads the page's root `package.json`
+  2. a package listed there as a github dependency (`github:<owner>/<repo>#<commit>`) loads from `https://raw.githubusercontent.com/<owner>/<repo>/<commit>/`, and so do the github dependencies listed in that package's own `package.json`
+  3. every other package loads from `<page>/node_modules/<name>/`
+- pin github dependencies to a commit, without one they load from the repo's default branch
+- list every dependency in the root `package.json`. internal modules (`src/node_modules/`) have no dependencies of their own
+- a repository without a `package.json` (404) counts as one with 0 dependencies
+- a `package.json` that can't be loaded for another reason or can't be parsed throws an error with its url
+- a missing file comes back as the 404 response, so STATE shows its own fetch error
+- known limitation: a package listed as a github dependency always loads from github, also when `<page>/node_modules/<name>/` holds something else with the same name. to revisit when we move off budo / browserify
 
 ---
 
