@@ -23,6 +23,7 @@ the internal modules of datashell, each one is a folder in `node_modules/` with 
 - [hyper-signer](node_modules/hyper-signer/README.md) signs for hypercore-archive cores from outside, the secret keys stay inside it
 - [archive-store](node_modules/archive-store/README.md) a corestore that only makes hypercore-archive cores and leaves every key to a signer
 - [autocore](node_modules/autocore/README.md) many writers, one structure, with the consensus passed in (only its first system core is built)
+- [hyperwakeup](node_modules/hyperwakeup/README.md) tells peers which cores have new blocks, without opening all of them (proposal)
 - [autoauto](node_modules/autoauto/README.md) a structure whose members are people, not devices (proposal)
 - [ownbase](node_modules/ownbase/README.md) the identity of one person on autocore, with the masterfeed (proposal)
 - [orgbase](node_modules/orgbase/README.md) a structure many people write to, on autoauto (proposal)
