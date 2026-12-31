@@ -158,13 +158,13 @@ The writer's own clock, never earlier than the newest time it has seen. Only mor
 
 ## The next vault base
 
-### [Branch](../../lib/node_modules/hypercore-archive/README.md)
+### [Path](../../lib/node_modules/hypercore-archive/README.md)
 
-One line of blocks in a hypercore-archive. Every branch starts from the empty core and only grows. A truncate starts a new branch and the old one is kept, so `truncate(2)` on a core with 3 blocks gives fork 1 length 2 next to the old fork 0 length 3. `core.branch` is the branch the core is on now, `core.ls()` lists all of them. It was called path. All the branches of one core together are its tree.
+One line of blocks in a hypercore-archive. Every path starts from the empty core and only grows. A truncate starts a new path and the old one is kept, so `truncate(2)` on a core with 3 blocks gives fork 1 length 2 next to the old fork 0 length 3. `core.path` is the path the core is on now, that one is called main, `core.ls()` lists all of them. All the paths of one core together are its tree.
 
-### Merkle tree (MMR)
+### [Merkle Mountain Range (MMR)](../../lib/node_modules/hypercore-archive/DESIGN.md)
 
-What every hypercore, and every branch of a hypercore-archive, has for its proofs. It is a merkle mountain range that grows on append. Its root hash at a length is what the writer signs, so a block is proven by the hashes from it up to that root. Merkle tree means the proofs, tree alone means all the branches of a core.
+What every hypercore, and every path of a hypercore-archive, has for its proofs. With 4, 8 or 16 blocks it is one merkle tree. With 7 blocks it is 3 of them, over 4, 2 and 1 blocks, and the top of each one is a peak. All peaks together are hashed to the root hash, and that is what the writer signs. So a block is proven by the hashes from it up to its peak, and the other peaks.
 
 ### Recovery phrase
 
