@@ -187,7 +187,8 @@ async function renderer () {
   // can only validate system cobfug uf u gave ststen versions and params?
 
   const kernel_url = new URL('./', config.shim.url).href
-  const system_url = new URL('bundle.js', config.page.url).href
+  // `arg.sys` in index.js sets the sys bundle, without it the page's own bundle.js is loaded
+  const system_url = new URL(config.shim.arg.sys || 'bundle.js', config.page.url).href
 
   const [code, drive_json] = await Promise.all([
     load_system(system_url),
@@ -578,16 +579,28 @@ async function renderer () {
         return evaluate(opts)
       }
       async function package_fetch (input, options) {
+        const root = new URL('./', new URL(shim_arg.sys || 'bundle.js', location.href)).href
+        // a sys bundle can be in another repository, STATE's paths are files of that
+        // repository then. a full url (or a Request) is always fetched as it is
+        const is_path = typeof input === 'string' && !/^([a-z][\w+.-]*:|\/\/)/i.test(input)
+        if (shim_arg.sys && is_path) input = root + to_path(input)
         // `/node_modules/<name>/<path>` is fetched from github if listed in package.json, otherwise from local node_modules
-        const root = new URL('./', location.href).href
         const href = new URL(input, root).href.replace(/([^:]\/)\/+/g, '$1')
         const modules = root + 'node_modules/'
         if (!href.startsWith(modules)) return fetch(input, options)
-        if (is_local(location.hostname)) return fetch(href, options)
+        if (is_local(new URL(root).hostname)) return fetch(href, options)
         const [name, ...path] = href.slice(modules.length).split('/')
         const base = await (packages[name] || (packages[name] = find_package(root, name)))
         const url = base + path.join('/')
         return fetch(url, options)
+      }
+      function to_path (input) {
+        // `/src/app.css` -> `src/app.css`. on github pages STATE puts the
+        // repository name in front: `/playproject/src/app.css` -> `src/app.css`
+        const folder = new URL('./', location.href).pathname
+        const { pathname, search } = new URL(input, location.origin)
+        const path = pathname.replace(/\/+/g, '/')
+        return path.slice(path.startsWith(folder) ? folder.length : 1) + search
       }
       function is_local (hostname) {
         return /(^|\.)localhost$/.test(hostname) || /^\d+\.\d+\.\d+\.\d+$/.test(hostname) || hostname.startsWith('[')
@@ -670,7 +683,7 @@ async function renderer () {
                 //   console.log('%cHELPER_MODULES', 'color: red;', name)
                 //   original_export = require.cache[identifier] || (require.cache[identifier] = original_require(name))
                 // }
-                const exports = (...args) => original_export(...args, modulepath, Object.keys(dependencies))
+                const exports = (...args) => original_export(...args, modulepath, Object.keys(dependencies), shim_env)
                 return exports
               } else {
                 console.log('%cMODULES', 'color: green;', name)
