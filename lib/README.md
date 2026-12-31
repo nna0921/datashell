@@ -34,8 +34,8 @@ the internal modules of datashell, each one is a folder in `node_modules/` with 
 
 **debugging**
 - [debug-protocol](node_modules/debug-protocol/README.md) a parent page runs debug scripts in a datashell page in an iframe and ends them, run and end over postMessage
-- [iframe-runtime](node_modules/iframe-runtime/iframe-runtime.js) runs code in an iframe, controlled or sandboxed (no README yet)
-- [virtual-device](node_modules/virtual-device/virtual-device.js) makes local iframe devices and links them (no README yet)
+- [iframe-runtime](node_modules/iframe-runtime/README.md) runs code in an iframe of its own, controlled or sandboxed
+- [virtual-device](node_modules/virtual-device/README.md) makes local iframe devices and links them
 - [debug-script](node_modules/debug-script/README.md) the api a debug script gets, it runs in a worker and the page ends it with terminate()
 
 **tools**
